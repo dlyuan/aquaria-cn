@@ -1,0 +1,45 @@
+name: Build Aquaria CN
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Configure CMake (32-bit / Win32)
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Locate exe
+        id: findexe
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path build -Filter aquaria.exe -Recurse | Select-Object -First 1
+          if (-not $exe) { Write-Error "aquaria.exe not found"; exit 1 }
+          $dir = $exe.DirectoryName
+          "EXEDIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Stage release files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path staged | Out-Null
+          Copy-Item -Path "$env:EXEDIR\aquaria.exe" -Destination staged\ -Force
+          $dlls = Get-ChildItem -Path $env:EXEDIR -Filter *.dll -ErrorAction SilentlyContinue
+          if ($dlls) { $dlls | ForEach-Object { Copy-Item -Path $_.FullName -Destination staged\ -Force } }
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Aquaria-CN-exe
+          path: staged\
+          if-no-files-found: error
+          retention-days: 30
